@@ -51,6 +51,21 @@ tdo is a opinionated, command line based note-taking system. [Demo video](https:
 
 ### 💻 Installation
 
+#### 🍺 Homebrew (macOS & Linux)
+
+```bash
+brew install 2KAbhishek/tap/tdo
+```
+
+Or tap first:
+
+```bash
+brew tap 2KAbhishek/tap
+brew install tdo
+```
+
+#### 🛠️ From Source
+
 ```bash
 git clone https://github.com/2kabhishek/tdo
 cd tdo
