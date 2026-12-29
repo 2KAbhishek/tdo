@@ -452,7 +452,12 @@ calculate_date_offset() {
     target_date=$($date_cmd -d "${sign}${value} ${unit}" +'%Y-%m-%d')
     local current_date
     current_date=$($date_cmd +'%Y-%m-%d')
-    echo $((($($date_cmd -d "$target_date" +%s) - $($date_cmd -d "$current_date" +%s)) / 86400))
+    # Compare calendar dates in UTC so daylight-saving transitions do not
+    # turn a calendar day into 23 or 25 hours during the offset calculation.
+    local target_epoch current_epoch
+    target_epoch=$(TZ=UTC0 "$date_cmd" -d "$target_date" +%s)
+    current_epoch=$(TZ=UTC0 "$date_cmd" -d "$current_date" +%s)
+    echo $(((target_epoch - current_epoch) / 86400))
 }
 
 parse_natural_date() {
