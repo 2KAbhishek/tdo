@@ -45,7 +45,7 @@ Interactive Keys (fzf pickers):
   Enter      open selected note(s)        Tab        multi-select (tdo t / tdo f)
   Ctrl-v     toggle secondary preview*    Ctrl-/     cycle filename / parent / full path*
   Ctrl-r     reload list                  Ctrl-n     create from query (no-match / create mode)
-  * requires newer fzf (dual previews: fzf 0.77+, path cycling: fzf 0.70+)
+  * requires fzf 0.77+ (older versions use the classic single-preview layout)
 
 For more information, visit https://github.com/2kabhishek/tdo
 EOF
@@ -180,7 +180,7 @@ fzf_color_opt() {
     if fzf_has_user_color; then
         return 0
     fi
-    if fzf_at_least "0.52.0"; then
+    if fzf_at_least "0.77.0"; then
         printf '%s' "--color=hl:reverse,hl+:bold:reverse,selected-hl:reverse"
     else
         printf '%s' "--color=hl:reverse,hl+:bold:reverse"
@@ -230,11 +230,11 @@ build_fzf_footer() {
     if [ "$has_reload" = "true" ]; then
         footer="$footer  ctrl-r:reload"
     fi
-    if fzf_at_least "0.70.0"; then
+    if fzf_at_least "0.77.0"; then
         footer="$footer  ctrl-/:path"
-    fi
-    if [ "$has_preview2" = "true" ] && fzf_at_least "0.77.0"; then
-        footer="$footer  ctrl-v:preview2"
+        if [ "$has_preview2" = "true" ]; then
+            footer="$footer  ctrl-v:preview2"
+        fi
     fi
     printf '%s' "$footer"
 }
@@ -309,16 +309,21 @@ run_fzf() {
         esac
     done
 
+    local is_modern=false
+    if fzf_at_least "0.77.0"; then
+        is_modern=true
+    fi
+
     local -a opts=(--delimiter / --with-nth -1 --preview-window="right:60%:wrap")
     local color_opt
     color_opt=$(fzf_color_opt)
     [ -n "$color_opt" ] && opts+=("$color_opt")
 
-    if fzf_at_least "0.34.0" && [ -n "$scheme" ]; then
+    if $is_modern && [ -n "$scheme" ]; then
         opts+=(--scheme="$scheme")
     fi
 
-    if fzf_at_least "0.52.0"; then
+    if $is_modern; then
         opts+=(--highlight-line)
     fi
 
@@ -326,7 +331,7 @@ run_fzf() {
         opts+=(--multi)
     fi
 
-    if fzf_at_least "0.61.0" && [ -n "$ghost" ]; then
+    if $is_modern && [ -n "$ghost" ]; then
         opts+=(--ghost="$ghost")
     fi
 
@@ -338,12 +343,12 @@ run_fzf() {
         opts+=(--preview "$preview")
     fi
 
-    if fzf_at_least "0.35.0" && [ -n "$preview_label" ]; then
+    if $is_modern && [ -n "$preview_label" ]; then
         opts+=(--preview-label "$preview_label")
     fi
 
     local has_preview2=false
-    if fzf_at_least "0.77.0" && [ -n "$preview2" ]; then
+    if $is_modern && [ -n "$preview2" ]; then
         has_preview2=true
         opts+=(--preview2 "$preview2" --preview2-window="40%,wrap" --preview2-border=top)
         if [ -n "$preview2_label" ]; then
@@ -352,7 +357,7 @@ run_fzf() {
         opts+=(--bind "ctrl-v:toggle-preview2")
     fi
 
-    if fzf_at_least "0.70.0"; then
+    if $is_modern; then
         opts+=(--bind "ctrl-/:change-with-nth(-1|-2,-1|..)")
     fi
 
@@ -371,13 +376,8 @@ run_fzf() {
         fi
     fi
 
-    if fzf_at_least "0.63.0" && [ -n "$footer" ]; then
-        opts+=(--footer="$footer")
-        if fzf_at_least "0.72.0"; then
-            opts+=(--footer-border=inline)
-        else
-            opts+=(--footer-border=line)
-        fi
+    if $is_modern && [ -n "$footer" ]; then
+        opts+=(--footer="$footer" --footer-border=inline)
     fi
 
     if [ ${#extra_binds[@]} -gt 0 ]; then
@@ -970,7 +970,7 @@ find_or_create_entry() {
                     --bind "enter:execute($EDITOR +$ {})"
                     --bind "ctrl-n:execute($create_entry_cmd)+reload($reload_cmd)$refresh_suffix"
                 )
-                if fzf_at_least "0.63.0"; then
+                if fzf_at_least "0.77.0"; then
                     extra_binds+=(
                         --bind 'zero:bg-transform-footer:bash -c '\''q="$1"; [ -z "$q" ] && q="$TDO_DEFAULT_NAME"; q="${q%.md}"; printf "No match — ctrl-n: create entry %s\n" "${q:-today}"'\'' _ {q}'
                         --bind 'result:bg-transform:bash -c '\''[ "${FZF_MATCH_COUNT:-0}" -gt 0 ] && printf "change-footer:%s\n" "$TDO_FOOTER" || true'\'''
@@ -1148,7 +1148,7 @@ find_or_create_note() {
                     --bind "enter:execute($EDITOR {})"
                     --bind "ctrl-n:execute($create_note_cmd)+reload($reload_cmd)$refresh_suffix"
                 )
-                if fzf_at_least "0.63.0"; then
+                if fzf_at_least "0.77.0"; then
                     extra_binds+=(
                         --bind 'zero:bg-transform-footer:bash -c '\''q="$1"; [ -z "$q" ] && q="$TDO_DEFAULT_NAME"; q="${q%.md}"; printf "No match — ctrl-n: create %s.md\n" "$q"'\'' _ {q}'
                         --bind 'result:bg-transform:bash -c '\''[ "${FZF_MATCH_COUNT:-0}" -gt 0 ] && printf "change-footer:%s\n" "$TDO_FOOTER" || true'\'''
