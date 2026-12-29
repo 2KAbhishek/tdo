@@ -95,3 +95,34 @@ EOF
     result=$(calculate_date_offset "1" "years" "-")
     [[ "$result" =~ ^-?[0-9]+$ ]]
 }
+
+@test "ctrl-n create commands reject absolute paths and .. traversal" {
+    local entry_cmd note_cmd
+    entry_cmd=$(sed -n 's/^[[:space:]]*create_entry_cmd=//p' "$BATS_TEST_DIRNAME/../../tdo.sh")
+    note_cmd=$(sed -n 's/^[[:space:]]*create_note_cmd=//p' "$BATS_TEST_DIRNAME/../../tdo.sh")
+    [ -n "$entry_cmd" ]
+    [ -n "$note_cmd" ]
+
+    local escaped_target="$TEST_DIR/escaped.md"
+    local notes_dir="$TEST_DIR/vault"
+    mkdir -p "$notes_dir/notes" "$notes_dir/entries"
+
+    for bad in "../../escaped" "/tmp/tdo_traversal_check" "sub/../escaped" ".."; do
+        local cmd_e cmd_n
+        cmd_e=$(eval "printf '%s' $entry_cmd")
+        cmd_n=$(eval "printf '%s' $note_cmd")
+        cmd_e="${cmd_e%\{q\}}\"\$1\""
+        cmd_n="${cmd_n%\{q\}}\"\$1\""
+
+        run env TDO_ENTRIES_DIR="$notes_dir/entries" TDO_TODAY_BASE="2026-12-29.md" TDO_DEFAULT_NAME="" TDO_TEMPLATE="" TDO_ADD_ENTRY_TS="false" TDO_EDITOR="true" bash -c "$cmd_e" _ "$bad"
+        assert_failure
+        [[ "$output" == *"Invalid entry name"* ]]
+
+        run env TDO_NOTES_DIR="$notes_dir" TDO_DEFAULT_NAME="" TDO_TEMPLATE="" TDO_FILENAME_AS_TITLE="false" TDO_ADD_NOTE_TS="false" TDO_EDITOR="true" bash -c "$cmd_n" _ "$bad"
+        assert_failure
+        [[ "$output" == *"Invalid note name"* ]]
+    done
+    [ ! -e "$escaped_target" ]
+    [ ! -e "/tmp/tdo_traversal_check.md" ]
+}
+
