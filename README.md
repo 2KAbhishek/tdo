@@ -155,6 +155,21 @@ If you use Neovim, I highly recommend using [tdo.nvim](https://github.com/2kabhi
 
 > Run `tdo h` to get more help info on the command line
 
+### ⌨️ Interactive Picker Keys
+
+When running interactively with `fzf`, all pickers (`tdo f`, `tdo t`, `tdo el`, `tdo ef`, and create/disambiguate prompts) support:
+
+- `Enter`: Open the selected note(s) in `$EDITOR` (`tdo t` automatically reloads after editing so completed notes disappear right away)
+- `Tab` / `Shift+Tab`: Multi-select files in `tdo t` and `tdo f` to open multiple notes at once
+- `Ctrl+v`: Toggle the secondary preview pane (`fzf 0.77+` — note preview on `tdo t`, match context on `tdo f` / `tdo ef`, headings & open-todos outline on `tdo el` and create prompts)
+- `Ctrl+/`: Cycle display between filename, `parent/filename`, and full path when filenames collide (`fzf 0.70+`)
+- `Ctrl+r`: Reload the current list and refresh previews
+- `Ctrl+n`: Create a new note or today's journal entry from your typed query (falls back to the CLI argument if the query is empty) in `find_or_create` prompts; the footer updates dynamically when there are no matches (`fzf 0.63+`)
+
+> **Version compatibility & history**: `fzf 0.77+` unlocks dual previews (`--preview2`) and all newer UI polish (highlight line, ghost text, inline footer, path cycling). Older versions degrade gracefully via automatic version gating. Search history (`${XDG_STATE_HOME:-$HOME/.local/state}/tdo/`) is enabled on `tdo f`, `tdo t`, `tdo el`, and `tdo ef`, and intentionally disabled on `find_or_create` pickers so `fzf` does not remap `Ctrl+n`.
+>
+> Colors default to terminal-safe reverse highlighting (`hl:reverse,hl+:bold:reverse,selected-hl:reverse`) unless your `FZF_DEFAULT_OPTS` or `FZF_DEFAULT_OPTS_FILE` already defines `--color`.
+
 ### 📅 Natural Date Parsing
 
 tdo supports intuitive natural language date expressions for both todos and journal entries.
