@@ -965,7 +965,7 @@ find_or_create_entry() {
                 preview_cmd=$(tdo_bat_or_cat_cmd ":500")
                 preview2_cmd=$(tdo_outline_preview_cmd)
                 footer=$(build_fzf_footer "enter:open  ctrl-n:new" "true" "true")
-                create_entry_cmd='bash -c '\''name="$1"; [ -z "$name" ] && name="$TDO_DEFAULT_NAME"; name="${name%.md}"; name=$(printf "%s" "$name" | tr " " "-"); case "$name" in /*|..|../*|*/..|*/../*) printf "Invalid entry name: %s\n" "$name" >&2; exit 1 ;; esac; if [ -n "$name" ]; then file="$TDO_ENTRIES_DIR/${TDO_TODAY_BASE%.md}-${name}.md"; else file="$TDO_ENTRIES_DIR/$TDO_TODAY_BASE"; fi; if [ ! -f "$file" ]; then mkdir -p "$(dirname "$file")"; [ -f "$TDO_TEMPLATE" ] && cp "$TDO_TEMPLATE" "$file"; if [ "$TDO_ADD_ENTRY_TS" = "true" ]; then printf "\n%s\n\n" "$(date +"$TDO_ENTRY_TS_FMT")" >>"$file"; fi; fi; $TDO_EDITOR "+$" "$file"'\'' _ {q}'
+                create_entry_cmd='bash -c '\''name="$1"; [ -z "$name" ] && name="$TDO_DEFAULT_NAME"; name="${name%.md}"; name=$(printf "%s" "$name" | tr " " "-"); case "$name" in /*|..|../*|*/..|*/../*) printf "Invalid entry name: %s\n" "$name" >&2; [ -t 0 ] && read -r -p "Press Enter..." || true; exit 1 ;; esac; if [ -n "$name" ]; then file="$TDO_ENTRIES_DIR/${TDO_TODAY_BASE%.md}-${name}.md"; else file="$TDO_ENTRIES_DIR/$TDO_TODAY_BASE"; fi; if [ ! -f "$file" ]; then mkdir -p "$(dirname "$file")"; [ -f "$TDO_TEMPLATE" ] && cp "$TDO_TEMPLATE" "$file"; if [ "$TDO_ADD_ENTRY_TS" = "true" ]; then printf "\n%s\n\n" "$(date +"$TDO_ENTRY_TS_FMT")" >>"$file"; fi; fi; $TDO_EDITOR "+$" "$file"'\'' _ {q}'
                 local -a extra_binds=(
                     --bind "enter:execute($EDITOR +$ {})"
                     --bind "ctrl-n:execute($create_entry_cmd)+reload($reload_cmd)$refresh_suffix"
@@ -1143,7 +1143,7 @@ find_or_create_note() {
                 preview_cmd=$(tdo_bat_or_cat_cmd ":500")
                 preview2_cmd=$(tdo_outline_preview_cmd)
                 footer=$(build_fzf_footer "enter:open  ctrl-n:new" "true" "true")
-                create_note_cmd='bash -c '\''name="$1"; [ -z "$name" ] && name="$TDO_DEFAULT_NAME"; name="${name%.md}"; case "$name" in /*|..|../*|*/..|*/../*) printf "Invalid note name: %s\n" "$name" >&2; exit 1 ;; esac; file="$TDO_NOTES_DIR/notes/$name.md"; if [ ! -f "$file" ]; then mkdir -p "$(dirname "$file")"; [ -f "$TDO_TEMPLATE" ] && cp "$TDO_TEMPLATE" "$file"; [ "$TDO_FILENAME_AS_TITLE" = "true" ] && printf "# %s\n" "$name" >>"$file"; if [ "$TDO_ADD_NOTE_TS" = "true" ]; then printf "\n%s\n\n" "$(date +"$TDO_NOTE_TS_FMT")" >>"$file"; fi; fi; $TDO_EDITOR "$file"'\'' _ {q}'
+                create_note_cmd='bash -c '\''name="$1"; [ -z "$name" ] && name="$TDO_DEFAULT_NAME"; name="${name%.md}"; case "$name" in /*|..|../*|*/..|*/../*) printf "Invalid note name: %s\n" "$name" >&2; [ -t 0 ] && read -r -p "Press Enter..." || true; exit 1 ;; esac; file="$TDO_NOTES_DIR/notes/$name.md"; if [ ! -f "$file" ]; then mkdir -p "$(dirname "$file")"; [ -f "$TDO_TEMPLATE" ] && cp "$TDO_TEMPLATE" "$file"; [ "$TDO_FILENAME_AS_TITLE" = "true" ] && printf "# %s\n" "$name" >>"$file"; if [ "$TDO_ADD_NOTE_TS" = "true" ]; then printf "\n%s\n\n" "$(date +"$TDO_NOTE_TS_FMT")" >>"$file"; fi; fi; $TDO_EDITOR "$file"'\'' _ {q}'
                 local -a extra_binds=(
                     --bind "enter:execute($EDITOR {})"
                     --bind "ctrl-n:execute($create_note_cmd)+reload($reload_cmd)$refresh_suffix"
