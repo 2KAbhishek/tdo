@@ -226,17 +226,25 @@ build_fzf_footer() {
     local base="$1"
     local has_reload="$2"
     local has_preview2="$3"
-    local footer="$base"
+    local has_history="${4:-false}"
+    local line1="$base"
+    local line2=""
     if [ "$has_reload" = "true" ]; then
-        footer="$footer  ctrl-r:reload"
+        line1="${line1} · ^r 󰑓 reload"
     fi
     if fzf_at_least "0.77.0"; then
-        footer="$footer  ctrl-/:path"
+        line2="^/ 󰉋 path"
         if [ "$has_preview2" = "true" ]; then
-            footer="$footer  ctrl-v:preview2"
+            line2="${line2} · ^v  pane"
         fi
+        if [ "$has_history" = "true" ]; then
+            line2="${line2} · ^p/^n 󰋚 hist"
+        fi
+        line2="${line2} · Esc 󰗼 quit"
+        printf '%s\n%s' "$line1" "$line2"
+    else
+        printf '%s' "$line1"
     fi
-    printf '%s' "$footer"
 }
 
 run_fzf() {
@@ -324,7 +332,7 @@ run_fzf() {
     fi
 
     if $is_modern; then
-        opts+=(--highlight-line)
+        opts+=(--highlight-line --list-border=rounded --preview-window="right:60%:wrap:border-rounded")
     fi
 
     if $multi; then
@@ -350,7 +358,7 @@ run_fzf() {
     local has_preview2=false
     if $is_modern && [ -n "$preview2" ]; then
         has_preview2=true
-        opts+=(--preview2 "$preview2" --preview2-window="40%,wrap" --preview2-border=top)
+        opts+=(--preview2 "$preview2" --preview2-window="40%:wrap:border-rounded")
         if [ -n "$preview2_label" ]; then
             opts+=(--preview2-label "$preview2_label")
         fi
@@ -628,16 +636,16 @@ find_note() {
             preview_cmd=$(tdo_match_preview_cmd)
             preview2_cmd=$(tdo_matches_preview2_cmd)
             preview2_label="  Matches "
-            header="Note Search: '$term'"
+            header="󰈙 Note Search: '$term'"
             ghost="Filter matching notes..."
         else
             preview_cmd=$(tdo_bat_or_cat_cmd)
             preview2_cmd=$(tdo_outline_preview_cmd)
             preview2_label=" 󰉿 Outline "
-            header="All Notes"
+            header="󰈙 All Notes"
             ghost="Filter notes..."
         fi
-        footer=$(build_fzf_footer "enter:open  tab:multi" "true" "true")
+        footer=$(build_fzf_footer "󰌑  open · 󰌒  multi" "true" "true" "true")
         (
             export TDO_PREVIEW_TERM="$term"
             (rg -li --glob '*.md' --glob '!**/templates/*' --glob '!**/entries/*' --glob '!**/journal/*' --sort path -- "$term" "${search_dirs[@]}" || true) | sort |
@@ -688,14 +696,14 @@ pending_todos() {
         fi
         local preview2_cmd footer
         preview2_cmd=$(tdo_bat_or_cat_cmd ":500")
-        footer=$(build_fzf_footer "enter:open  tab:multi" "true" "true")
+        footer=$(build_fzf_footer "󰌑  open · 󰌒  multi" "true" "true" "true")
         (rg -l --glob '*.md' --glob '!**/templates/*' --glob '!**/entries/*' --glob '!**/journal/*' '\[ \]' "$root" || true) | sort |
             run_fzf \
                 --scheme path \
                 --multi \
                 --history "pending-todos" \
                 --ghost "Filter notes with open todos..." \
-                --header "Pending Todos" \
+                --header " Pending Todos" \
                 --footer "$footer" \
                 --preview 'rg -n --color=always -e "\[ \]" -- {}' \
                 --preview-label "  Open Todos " \
@@ -843,13 +851,13 @@ list_entries() {
         local preview_cmd preview2_cmd footer
         preview_cmd=$(tdo_bat_or_cat_cmd ":500")
         preview2_cmd=$(tdo_outline_preview_cmd)
-        footer=$(build_fzf_footer "enter:open" "true" "true")
+        footer=$(build_fzf_footer "󰌑  open" "true" "true" "true")
         find "$entries_dir" -type f -name '*.md' -not -path '*/.*' | sort -r |
             run_fzf \
                 --scheme history \
                 --history "list-entries" \
                 --ghost "Filter journal entries..." \
-                --header "Journal Entries" \
+                --header "󰃭 Journal Entries" \
                 --footer "$footer" \
                 --preview "$preview_cmd" \
                 --preview-label " 󰃭 Entry " \
@@ -894,7 +902,7 @@ find_entry() {
         local preview_cmd preview2_cmd footer
         preview_cmd=$(tdo_match_preview_cmd)
         preview2_cmd=$(tdo_matches_preview2_cmd)
-        footer=$(build_fzf_footer "enter:open" "true" "true")
+        footer=$(build_fzf_footer "󰌑  open" "true" "true" "true")
         (
             export TDO_PREVIEW_TERM="$term"
             (rg -li --sort path -- "$term" "$entries_dir" || true) | sort -r |
@@ -902,7 +910,7 @@ find_entry() {
                     --scheme history \
                     --history "find-entry" \
                     --ghost "Filter matching entries..." \
-                    --header "Journal Search: '$term'" \
+                    --header "󰃭 Journal Search: '$term'" \
                     --footer "$footer" \
                     --preview "$preview_cmd" \
                     --preview-label " 󰃭 Entry " \
@@ -964,7 +972,7 @@ find_or_create_entry() {
                 today_base=$(generate_file_path "0")
                 preview_cmd=$(tdo_bat_or_cat_cmd ":500")
                 preview2_cmd=$(tdo_outline_preview_cmd)
-                footer=$(build_fzf_footer "enter:open  ctrl-n:new" "true" "true")
+                footer=$(build_fzf_footer "󰌑  open · ^n 󰐕 new" "true" "true" "false")
                 create_entry_cmd='bash -c '\''name="$1"; [ -z "$name" ] && name="$TDO_DEFAULT_NAME"; name="${name%.md}"; name=$(printf "%s" "$name" | tr " " "-"); case "$name" in /*|..|../*|*/..|*/../*) printf "Invalid entry name: %s\n" "$name" >&2; [ -t 0 ] && read -r -p "Press Enter..." || true; exit 1 ;; esac; if [ -n "$name" ]; then file="$TDO_ENTRIES_DIR/${TDO_TODAY_BASE%.md}-${name}.md"; else file="$TDO_ENTRIES_DIR/$TDO_TODAY_BASE"; fi; if [ ! -f "$file" ]; then mkdir -p "$(dirname "$file")"; [ -f "$TDO_TEMPLATE" ] && cp "$TDO_TEMPLATE" "$file"; if [ "$TDO_ADD_ENTRY_TS" = "true" ]; then printf "\n%s\n\n" "$(date +"$TDO_ENTRY_TS_FMT")" >>"$file"; fi; fi; $TDO_EDITOR "+$" "$file"'\'' _ {q}'
                 local -a extra_binds=(
                     --bind "enter:execute($EDITOR +$ {})"
@@ -972,7 +980,7 @@ find_or_create_entry() {
                 )
                 if fzf_at_least "0.77.0"; then
                     extra_binds+=(
-                        --bind 'zero:bg-transform-footer:bash -c '\''q="$1"; [ -z "$q" ] && q="$TDO_DEFAULT_NAME"; q="${q%.md}"; printf "No match — ctrl-n: create entry %s\n" "${q:-today}"'\'' _ {q}'
+                        --bind 'zero:bg-transform-footer:bash -c '\''q="$1"; [ -z "$q" ] && q="$TDO_DEFAULT_NAME"; q="${q%.md}"; printf "󰈢 No match · ^n 󰐕 new entry %s\n" "${q:-today}"'\'' _ {q}'
                         --bind 'result:bg-transform:bash -c '\''[ "${FZF_MATCH_COUNT:-0}" -gt 0 ] && printf "change-footer:%s\n" "$TDO_FOOTER" || true'\'''
                     )
                 fi
@@ -989,7 +997,7 @@ find_or_create_entry() {
                         run_fzf \
                             --scheme history \
                             --ghost "Filter entries or type title + Ctrl-n..." \
-                            --header "Ctrl-n: Create today's entry '$title'" \
+                            --header "󰃭 ^n 󰐕 Create today's entry '$title'" \
                             --footer "$footer" \
                             --preview "$preview_cmd" \
                             --preview-label " 󰃭 Entry " \
@@ -1142,7 +1150,7 @@ find_or_create_note() {
                 note_template=$(get_template "note" "$root")
                 preview_cmd=$(tdo_bat_or_cat_cmd ":500")
                 preview2_cmd=$(tdo_outline_preview_cmd)
-                footer=$(build_fzf_footer "enter:open  ctrl-n:new" "true" "true")
+                footer=$(build_fzf_footer "󰌑  open · ^n 󰐕 new" "true" "true" "false")
                 create_note_cmd='bash -c '\''name="$1"; [ -z "$name" ] && name="$TDO_DEFAULT_NAME"; name="${name%.md}"; case "$name" in /*|..|../*|*/..|*/../*) printf "Invalid note name: %s\n" "$name" >&2; [ -t 0 ] && read -r -p "Press Enter..." || true; exit 1 ;; esac; file="$TDO_NOTES_DIR/notes/$name.md"; if [ ! -f "$file" ]; then mkdir -p "$(dirname "$file")"; [ -f "$TDO_TEMPLATE" ] && cp "$TDO_TEMPLATE" "$file"; [ "$TDO_FILENAME_AS_TITLE" = "true" ] && printf "# %s\n" "$name" >>"$file"; if [ "$TDO_ADD_NOTE_TS" = "true" ]; then printf "\n%s\n\n" "$(date +"$TDO_NOTE_TS_FMT")" >>"$file"; fi; fi; $TDO_EDITOR "$file"'\'' _ {q}'
                 local -a extra_binds=(
                     --bind "enter:execute($EDITOR {})"
@@ -1150,7 +1158,7 @@ find_or_create_note() {
                 )
                 if fzf_at_least "0.77.0"; then
                     extra_binds+=(
-                        --bind 'zero:bg-transform-footer:bash -c '\''q="$1"; [ -z "$q" ] && q="$TDO_DEFAULT_NAME"; q="${q%.md}"; printf "No match — ctrl-n: create %s.md\n" "$q"'\'' _ {q}'
+                        --bind 'zero:bg-transform-footer:bash -c '\''q="$1"; [ -z "$q" ] && q="$TDO_DEFAULT_NAME"; q="${q%.md}"; printf "󰈢 No match · ^n 󰐕 new %s.md\n" "$q"'\'' _ {q}'
                         --bind 'result:bg-transform:bash -c '\''[ "${FZF_MATCH_COUNT:-0}" -gt 0 ] && printf "change-footer:%s\n" "$TDO_FOOTER" || true'\'''
                     )
                 fi
@@ -1167,7 +1175,7 @@ find_or_create_note() {
                         run_fzf \
                             --scheme path \
                             --ghost "Filter notes or type name + Ctrl-n..." \
-                            --header "Ctrl-n: Create '$1.md'" \
+                            --header "󰈙 ^n 󰐕 Create '$1.md'" \
                             --footer "$footer" \
                             --preview "$preview_cmd" \
                             --preview-label " 󰈙 Note " \
