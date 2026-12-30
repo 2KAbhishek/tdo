@@ -237,24 +237,24 @@ build_fzf_footer() {
     fi
     if [[ "$base" == *"multi"* ]]; then
         printf '%s\n%s' \
-            '󰌑  open  · 󰌒  multi · ^r 󰑓 reload  · Esc 󰗼 quit' \
+            '󰌑  open  · 󰌒  multi · ^r 󰑓 reload' \
             '^/ 󰉋 path · ^v  pane · ^p/^n 󰋚 hist'
     elif [[ "$base" == *"new"* ]]; then
         printf '%s\n%s' \
             '󰌑  open  · ^n 󰐕 new  · ^r 󰑓 reload' \
-            '^/ 󰉋 path · ^v  pane · Esc 󰗼 quit'
+            '^/ 󰉋 path · ^v  pane'
     elif [ "$has_history" = "true" ]; then
         printf '%s\n%s' \
-            '󰌑  open  · ^r 󰑓 reload · Esc 󰗼 quit' \
+            '󰌑  open  · ^r 󰑓 reload' \
             '^/ 󰉋 path · ^v  pane   · ^p/^n 󰋚 hist'
     elif [ "$has_preview2" = "true" ]; then
         printf '%s\n%s' \
             '󰌑  open  · ^r 󰑓 reload' \
-            '^/ 󰉋 path · ^v  pane   · Esc 󰗼 quit'
+            '^/ 󰉋 path · ^v  pane'
     else
         printf '%s\n%s' \
             '󰌑  open  · ^r 󰑓 reload' \
-            '^/ 󰉋 path · Esc 󰗼 quit'
+            '^/ 󰉋 path'
     fi
 }
 
