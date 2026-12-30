@@ -227,23 +227,34 @@ build_fzf_footer() {
     local has_reload="$2"
     local has_preview2="$3"
     local has_history="${4:-false}"
-    local line1="$base"
-    local line2=""
-    if [ "$has_reload" = "true" ]; then
-        line1="${line1} · ^r 󰑓 reload"
+    if ! fzf_at_least "0.77.0"; then
+        if [ "$has_reload" = "true" ]; then
+            printf '%s · ^r 󰑓 reload' "$base"
+        else
+            printf '%s' "$base"
+        fi
+        return 0
     fi
-    if fzf_at_least "0.77.0"; then
-        line2="^/ 󰉋 path"
-        if [ "$has_preview2" = "true" ]; then
-            line2="${line2} · ^v  pane"
-        fi
-        if [ "$has_history" = "true" ]; then
-            line2="${line2} · ^p/^n 󰋚 hist"
-        fi
-        line2="${line2} · Esc 󰗼 quit"
-        printf '%s\n%s' "$line1" "$line2"
+    if [[ "$base" == *"multi"* ]]; then
+        printf '%s\n%s' \
+            '󰌑  open  · 󰌒  multi · ^r 󰑓 reload  · Esc 󰗼 quit' \
+            '^/ 󰉋 path · ^v  pane · ^p/^n 󰋚 hist'
+    elif [[ "$base" == *"new"* ]]; then
+        printf '%s\n%s' \
+            '󰌑  open  · ^n 󰐕 new  · ^r 󰑓 reload' \
+            '^/ 󰉋 path · ^v  pane · Esc 󰗼 quit'
+    elif [ "$has_history" = "true" ]; then
+        printf '%s\n%s' \
+            '󰌑  open  · ^r 󰑓 reload · Esc 󰗼 quit' \
+            '^/ 󰉋 path · ^v  pane   · ^p/^n 󰋚 hist'
+    elif [ "$has_preview2" = "true" ]; then
+        printf '%s\n%s' \
+            '󰌑  open  · ^r 󰑓 reload' \
+            '^/ 󰉋 path · ^v  pane   · Esc 󰗼 quit'
     else
-        printf '%s' "$line1"
+        printf '%s\n%s' \
+            '󰌑  open  · ^r 󰑓 reload' \
+            '^/ 󰉋 path · Esc 󰗼 quit'
     fi
 }
 
