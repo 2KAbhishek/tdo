@@ -41,6 +41,12 @@ tdo tech/vim
 # search notes with neovim in them
 tdo f neovim
 
+Interactive Keys (fzf pickers):
+  Enter      open selected note(s)        Tab        multi-select (tdo t / tdo f)
+  Ctrl-v     toggle secondary preview*    Ctrl-/     cycle filename / parent / full path*
+  Ctrl-r     reload list                  Ctrl-n     create from query (no-match / create mode)
+  * requires fzf 0.77+ (older versions use the classic single-preview layout)
+
 For more information, visit https://github.com/2kabhishek/tdo
 EOF
 }
@@ -118,6 +124,289 @@ check_env() {
         echo "Error: The $1 environment variable is not set. Run the install script first."
         exit 1
     fi
+}
+
+FZF_VERSION=""
+
+detect_fzf_version() {
+    if [ -n "$FZF_VERSION" ]; then
+        return 0
+    fi
+    local raw
+    raw=$(fzf --version 2>/dev/null || true)
+    FZF_VERSION="${raw%% *}"
+    if [[ ! "$FZF_VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+        FZF_VERSION="0.0.0"
+    fi
+}
+
+fzf_at_least() {
+    local required="$1"
+    detect_fzf_version
+
+    local IFS='.'
+    local -a cur_parts=() req_parts=()
+    read -r -a cur_parts <<<"$FZF_VERSION"
+    read -r -a req_parts <<<"$required"
+
+    local i cur req
+    for i in 0 1 2; do
+        cur="${cur_parts[$i]:-0}"
+        req="${req_parts[$i]:-0}"
+        cur=$((10#$cur))
+        req=$((10#$req))
+        if ((cur > req)); then
+            return 0
+        elif ((cur < req)); then
+            return 1
+        fi
+    done
+    return 0
+}
+
+fzf_has_user_color() {
+    if [[ "${FZF_DEFAULT_OPTS:-}" == *"--color"* ]]; then
+        return 0
+    fi
+    if [ -n "${FZF_DEFAULT_OPTS_FILE:-}" ] && [ -f "$FZF_DEFAULT_OPTS_FILE" ]; then
+        if grep -q -- '--color' "$FZF_DEFAULT_OPTS_FILE" 2>/dev/null; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+fzf_color_opt() {
+    if fzf_has_user_color; then
+        return 0
+    fi
+    if fzf_at_least "0.77.0"; then
+        printf '%s' "--color=hl:reverse,hl+:bold:reverse,selected-hl:reverse"
+    else
+        printf '%s' "--color=hl:reverse,hl+:bold:reverse"
+    fi
+}
+
+fzf_quote() {
+    local s="$1"
+    printf "'%s'" "${s//\'/\'\\\'\'}"
+}
+
+get_fzf_history_file() {
+    local picker_name="$1"
+    local state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/tdo"
+    mkdir -p "$state_dir" 2>/dev/null || return 1
+    printf '%s' "$state_dir/history-${picker_name}"
+}
+
+tdo_bat_or_cat_cmd() {
+    local line_range="${1:-}"
+    local range_arg=""
+    if [ -n "$line_range" ]; then
+        range_arg="--line-range=$line_range "
+    fi
+    printf 'bash -c '\''if command -v bat >/dev/null 2>&1; then bat --style=numbers --color=always %s-- "$1"; elif command -v batcat >/dev/null 2>&1; then batcat --style=numbers --color=always %s-- "$1"; else cat -- "$1"; fi'\'' _ {}' "$range_arg" "$range_arg"
+}
+
+tdo_match_preview_cmd() {
+    # Reads TDO_PREVIEW_TERM from the environment of the fzf invocation
+    printf '%s' 'bash -c '\''line=$(rg -in -m 1 -- "$TDO_PREVIEW_TERM" "$1" 2>/dev/null | cut -d: -f1); if [[ "$line" =~ ^[0-9]+$ ]] && [ "$line" -gt 0 ]; then start=1; [ "$line" -gt 15 ] && start=$((line - 15)); end=$((start + 500)); if command -v bat >/dev/null 2>&1; then bat --style=numbers --color=always --highlight-line "$line" --line-range="${start}:${end}" -- "$1"; elif command -v batcat >/dev/null 2>&1; then batcat --style=numbers --color=always --highlight-line "$line" --line-range="${start}:${end}" -- "$1"; else awk -v s="$start" -v e="$end" -v h="$line" "NR>=s && NR<=e { printf \"%s %5d  %s\\n\", (NR==h ? \">\" : \" \"), NR, \$0 }" "$1"; fi; else if command -v bat >/dev/null 2>&1; then bat --style=numbers --color=always --line-range=:500 -- "$1"; elif command -v batcat >/dev/null 2>&1; then batcat --style=numbers --color=always --line-range=:500 -- "$1"; else head -n 500 -- "$1"; fi; fi'\'' _ {}'
+}
+
+tdo_matches_preview2_cmd() {
+    # Reads TDO_PREVIEW_TERM from the environment of the fzf invocation
+    printf '%s' 'bash -c '\''rg -in -C 2 --color=always -- "$TDO_PREVIEW_TERM" "$1" || echo "No matches"'\'' _ {}'
+}
+
+tdo_outline_preview_cmd() {
+    printf '%s' 'bash -c '\''rg -n --color=always -e "^#|\[\s\]" -- "$1" || echo "No headings or open todos"'\'' _ {}'
+}
+
+build_fzf_footer() {
+    local base="$1"
+    local has_reload="$2"
+    local has_preview2="$3"
+    local has_history="${4:-false}"
+    if ! fzf_at_least "0.77.0"; then
+        if [ "$has_reload" = "true" ]; then
+            printf '%s · ^r 󰑓 reload' "$base"
+        else
+            printf '%s' "$base"
+        fi
+        return 0
+    fi
+    if [[ "$base" == *"multi"* ]]; then
+        printf '%s\n%s' \
+            '󰌑  open  · 󰌒  multi · ^r 󰑓 reload' \
+            '^/ 󰉋 path · ^v  pane · ^p/^n 󰋚 hist'
+    elif [[ "$base" == *"new"* ]]; then
+        printf '%s\n%s' \
+            '󰌑  open  · ^n 󰐕 new  · ^r 󰑓 reload' \
+            '^/ 󰉋 path · ^v  pane'
+    elif [ "$has_history" = "true" ]; then
+        printf '%s\n%s' \
+            '󰌑  open  · ^r 󰑓 reload' \
+            '^/ 󰉋 path · ^v  pane   · ^p/^n 󰋚 hist'
+    elif [ "$has_preview2" = "true" ]; then
+        printf '%s\n%s' \
+            '󰌑  open  · ^r 󰑓 reload' \
+            '^/ 󰉋 path · ^v  pane'
+    else
+        printf '%s\n%s' \
+            '󰌑  open  · ^r 󰑓 reload' \
+            '^/ 󰉋 path'
+    fi
+}
+
+run_fzf() {
+    local scheme=""
+    local ghost=""
+    local header=""
+    local footer=""
+    local preview=""
+    local preview_label=""
+    local preview2=""
+    local preview2_label=""
+    local reload_cmd=""
+    local history_name=""
+    local multi=false
+    local -a extra_binds=()
+
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --scheme)
+            scheme="$2"
+            shift 2
+            ;;
+        --ghost)
+            ghost="$2"
+            shift 2
+            ;;
+        --header)
+            header="$2"
+            shift 2
+            ;;
+        --footer)
+            footer="$2"
+            shift 2
+            ;;
+        --preview)
+            preview="$2"
+            shift 2
+            ;;
+        --preview-label)
+            preview_label="$2"
+            shift 2
+            ;;
+        --preview2)
+            preview2="$2"
+            shift 2
+            ;;
+        --preview2-label)
+            preview2_label="$2"
+            shift 2
+            ;;
+        --reload)
+            reload_cmd="$2"
+            shift 2
+            ;;
+        --history)
+            history_name="$2"
+            shift 2
+            ;;
+        --multi)
+            multi=true
+            shift
+            ;;
+        --bind)
+            extra_binds+=("$2")
+            shift 2
+            ;;
+        *)
+            shift
+            ;;
+        esac
+    done
+
+    local is_modern=false
+    if fzf_at_least "0.77.0"; then
+        is_modern=true
+    fi
+
+    local -a opts=(--delimiter / --with-nth -1 --preview-window="right:60%:wrap")
+    local color_opt
+    color_opt=$(fzf_color_opt)
+    [ -n "$color_opt" ] && opts+=("$color_opt")
+
+    if $is_modern && [ -n "$scheme" ]; then
+        opts+=(--scheme="$scheme")
+    fi
+
+    if $is_modern; then
+        opts+=(--highlight-line --list-border=rounded --preview-window="right:60%:wrap:border-rounded")
+    fi
+
+    if $multi; then
+        opts+=(--multi)
+    fi
+
+    if $is_modern && [ -n "$ghost" ]; then
+        opts+=(--ghost="$ghost")
+    fi
+
+    if [ -n "$header" ]; then
+        opts+=(--header="$header")
+    fi
+
+    if [ -n "$preview" ]; then
+        opts+=(--preview "$preview")
+    fi
+
+    if $is_modern && [ -n "$preview_label" ]; then
+        opts+=(--preview-label "$preview_label")
+    fi
+
+    local has_preview2=false
+    if $is_modern && [ -n "$preview2" ]; then
+        has_preview2=true
+        opts+=(--preview2 "$preview2" --preview2-window="40%:wrap:border-rounded")
+        if [ -n "$preview2_label" ]; then
+            opts+=(--preview2-label "$preview2_label")
+        fi
+        opts+=(--bind "ctrl-v:toggle-preview2")
+    fi
+
+    if $is_modern; then
+        opts+=(--bind "ctrl-/:change-with-nth(-1|-2,-1|..)")
+    fi
+
+    if [ -n "$reload_cmd" ]; then
+        local refresh_suffix="+refresh-preview"
+        if $has_preview2; then
+            refresh_suffix="+refresh-preview+refresh-preview2"
+        fi
+        opts+=(--bind "ctrl-r:reload($reload_cmd)$refresh_suffix")
+    fi
+
+    if [ -n "$history_name" ]; then
+        local hist_file
+        if hist_file=$(get_fzf_history_file "$history_name"); then
+            opts+=(--history="$hist_file")
+        fi
+    fi
+
+    if $is_modern && [ -n "$footer" ]; then
+        opts+=(--footer="$footer" --footer-border=inline)
+    fi
+
+    if [ ${#extra_binds[@]} -gt 0 ]; then
+        local b
+        for b in "${extra_binds[@]}"; do
+            opts+=(--bind "$b")
+        done
+    fi
+
+    fzf "${opts[@]}"
 }
 
 commit_changes() {
@@ -345,10 +634,46 @@ find_note() {
 
     if $INTERACTIVE; then
         cd "$root" || return
-        (rg -li --glob '*.md' --glob '!**/templates/*' --glob '!**/entries/*' --glob '!**/journal/*' --sort path "$term" "${search_dirs[@]}" || true) | sort |
-            fzf --delimiter / --with-nth -1 \
-                --bind "enter:execute($editor {})" \
-                --preview "bat --style=numbers --color=always --line-range=:500 {} || cat {}"
+        local quoted_dirs=""
+        local d
+        for d in "${search_dirs[@]}"; do
+            quoted_dirs="$quoted_dirs $(fzf_quote "$d")"
+        done
+        local quoted_term
+        quoted_term=$(fzf_quote "$term")
+        local reload_cmd="(rg -li --glob '*.md' --glob '!**/templates/*' --glob '!**/entries/*' --glob '!**/journal/*' --sort path -- $quoted_term$quoted_dirs || true) | sort"
+        local preview_cmd preview2_cmd preview2_label header ghost footer
+        if [ -n "$term" ]; then
+            preview_cmd=$(tdo_match_preview_cmd)
+            preview2_cmd=$(tdo_matches_preview2_cmd)
+            preview2_label="  Matches "
+            header="󰈙 Note Search: '$term'"
+            ghost="Filter matching notes..."
+        else
+            preview_cmd=$(tdo_bat_or_cat_cmd)
+            preview2_cmd=$(tdo_outline_preview_cmd)
+            preview2_label=" 󰉿 Outline "
+            header="󰈙 All Notes"
+            ghost="Filter notes..."
+        fi
+        footer=$(build_fzf_footer "󰌑  open · 󰌒  multi" "true" "true" "true")
+        (
+            export TDO_PREVIEW_TERM="$term"
+            (rg -li --glob '*.md' --glob '!**/templates/*' --glob '!**/entries/*' --glob '!**/journal/*' --sort path -- "$term" "${search_dirs[@]}" || true) | sort |
+                run_fzf \
+                    --scheme path \
+                    --multi \
+                    --history "find-note" \
+                    --ghost "$ghost" \
+                    --header "$header" \
+                    --footer "$footer" \
+                    --preview "$preview_cmd" \
+                    --preview-label " 󰈙 Note " \
+                    --preview2 "$preview2_cmd" \
+                    --preview2-label "$preview2_label" \
+                    --reload "$reload_cmd" \
+                    --bind "enter:execute($editor {+})"
+        )
         commit_changes "$root"
     else
         (rg -li --glob '*.md' --glob '!**/templates/*' --glob '!**/entries/*' --glob '!**/journal/*' --sort path "$term" "${search_dirs[@]}" || true) | sed 's|.*/||' | sort
@@ -373,9 +698,30 @@ pending_todos() {
 
     if $INTERACTIVE; then
         cd "$root" || return
+        local quoted_root
+        quoted_root=$(fzf_quote "$root")
+        local reload_cmd="(rg -l --glob '*.md' --glob '!**/templates/*' --glob '!**/entries/*' --glob '!**/journal/*' '\[ \]' $quoted_root || true) | sort"
+        local refresh_suffix="+refresh-preview"
+        if fzf_at_least "0.77.0"; then
+            refresh_suffix="+refresh-preview+refresh-preview2"
+        fi
+        local preview2_cmd footer
+        preview2_cmd=$(tdo_bat_or_cat_cmd ":500")
+        footer=$(build_fzf_footer "󰌑  open · 󰌒  multi" "true" "true" "true")
         (rg -l --glob '*.md' --glob '!**/templates/*' --glob '!**/entries/*' --glob '!**/journal/*' '\[ \]' "$root" || true) | sort |
-            fzf --delimiter / --with-nth -1 \
-                --bind "enter:execute($editor {})" --preview 'rg -e "\[ \]" {}'
+            run_fzf \
+                --scheme path \
+                --multi \
+                --history "pending-todos" \
+                --ghost "Filter notes with open todos..." \
+                --header " Pending Todos" \
+                --footer "$footer" \
+                --preview 'rg -n --color=always -e "\[ \]" -- {}' \
+                --preview-label "  Open Todos " \
+                --preview2 "$preview2_cmd" \
+                --preview2-label " 󰈙 Note " \
+                --reload "$reload_cmd" \
+                --bind "enter:execute($editor {+})+reload($reload_cmd)$refresh_suffix"
         commit_changes "$root"
     else
         (rg -l --glob '*.md' --glob '!**/templates/*' --glob '!**/entries/*' --glob '!**/journal/*' '\[ \]' "$root" || true) | sed 's|.*/||' | sort
@@ -510,11 +856,26 @@ list_entries() {
 
     if $INTERACTIVE; then
         cd "$journal_root" || return
+        local quoted_entries
+        quoted_entries=$(fzf_quote "$entries_dir")
+        local reload_cmd="find $quoted_entries -type f -name '*.md' -not -path '*/.*' | sort -r"
+        local preview_cmd preview2_cmd footer
+        preview_cmd=$(tdo_bat_or_cat_cmd ":500")
+        preview2_cmd=$(tdo_outline_preview_cmd)
+        footer=$(build_fzf_footer "󰌑  open" "true" "true" "true")
         find "$entries_dir" -type f -name '*.md' -not -path '*/.*' | sort -r |
-            fzf --delimiter / --with-nth -1 \
-                --bind "enter:execute($editor {})" \
-                --header "Journal Entries (Enter to open)" \
-                --preview "bat --style=numbers --color=always --line-range=:500 {} || cat {}"
+            run_fzf \
+                --scheme history \
+                --history "list-entries" \
+                --ghost "Filter journal entries..." \
+                --header "󰃭 Journal Entries" \
+                --footer "$footer" \
+                --preview "$preview_cmd" \
+                --preview-label " 󰃭 Entry " \
+                --preview2 "$preview2_cmd" \
+                --preview2-label " 󰉿 Outline " \
+                --reload "$reload_cmd" \
+                --bind "enter:execute($editor {})"
         commit_changes "$entries_dir"
     else
         find "$entries_dir" -type f -name '*.md' -not -path '*/.*' | sed 's|.*/||' | sort -r
@@ -545,11 +906,30 @@ find_entry() {
 
     if $INTERACTIVE; then
         cd "$journal_root" || return
-        (rg -li --sort path "$term" "$entries_dir" || true) | sort -r |
-            fzf --delimiter / --with-nth -1 \
-                --bind "enter:execute($editor {})" \
-                --header "Journal Search: '$term'" \
-                --preview "bat --style=numbers --color=always --line-range=:500 {} || cat {}"
+        local quoted_entries quoted_term
+        quoted_entries=$(fzf_quote "$entries_dir")
+        quoted_term=$(fzf_quote "$term")
+        local reload_cmd="(rg -li --sort path -- $quoted_term $quoted_entries || true) | sort -r"
+        local preview_cmd preview2_cmd footer
+        preview_cmd=$(tdo_match_preview_cmd)
+        preview2_cmd=$(tdo_matches_preview2_cmd)
+        footer=$(build_fzf_footer "󰌑  open" "true" "true" "true")
+        (
+            export TDO_PREVIEW_TERM="$term"
+            (rg -li --sort path -- "$term" "$entries_dir" || true) | sort -r |
+                run_fzf \
+                    --scheme history \
+                    --history "find-entry" \
+                    --ghost "Filter matching entries..." \
+                    --header "󰃭 Journal Search: '$term'" \
+                    --footer "$footer" \
+                    --preview "$preview_cmd" \
+                    --preview-label " 󰃭 Entry " \
+                    --preview2 "$preview2_cmd" \
+                    --preview2-label "  Matches " \
+                    --reload "$reload_cmd" \
+                    --bind "enter:execute($editor {})"
+        )
         commit_changes "$entries_dir"
     else
         (rg -li --sort path "$term" "$entries_dir" || true) | sed 's|.*/||' | sort -r
@@ -591,14 +971,52 @@ find_or_create_entry() {
             if [ "$match_count" -eq 1 ]; then
                 $EDITOR "+$" "$matching_entries"
             else
-                local new_dir
-                new_dir=$(dirname "$new_entry_file")
-                find "$entries_dir" -type f -not -path '*/\.*' -iname "*$title*" | sort -r |
-                    fzf --delimiter / --with-nth -1 \
-                        --bind "enter:execute($EDITOR +$ {})" \
-                        --bind "ctrl-n:execute(mkdir -p '$new_dir' && [ -f '$template' ] && cp '$template' '$new_entry_file'; $EDITOR +$ '$new_entry_file')" \
-                        --header "Ctrl-n: Create today's entry '$title'" \
-                        --preview "bat --style=numbers --color=always --line-range=:500 {} || cat {}"
+                local quoted_entries quoted_pattern reload_cmd refresh_suffix
+                quoted_entries=$(fzf_quote "$entries_dir")
+                quoted_pattern=$(fzf_quote "*$title*")
+                reload_cmd="find $quoted_entries -type f -not -path '*/\.*' -iname $quoted_pattern | sort -r"
+                refresh_suffix="+refresh-preview"
+                if fzf_at_least "0.77.0"; then
+                    refresh_suffix="+refresh-preview+refresh-preview2"
+                fi
+                local today_base preview_cmd preview2_cmd footer create_entry_cmd
+                today_base=$(generate_file_path "0")
+                preview_cmd=$(tdo_bat_or_cat_cmd ":500")
+                preview2_cmd=$(tdo_outline_preview_cmd)
+                footer=$(build_fzf_footer "󰌑  open · ^n 󰐕 new" "true" "true" "false")
+                create_entry_cmd='bash -c '\''name="$1"; [ -z "$name" ] && name="$TDO_DEFAULT_NAME"; name="${name%.md}"; name=$(printf "%s" "$name" | tr " " "-"); case "$name" in /*|..|../*|*/..|*/../*) printf "Invalid entry name: %s\n" "$name" >&2; [ -t 0 ] && read -r -p "Press Enter..." || true; exit 1 ;; esac; if [ -n "$name" ]; then file="$TDO_ENTRIES_DIR/${TDO_TODAY_BASE%.md}-${name}.md"; else file="$TDO_ENTRIES_DIR/$TDO_TODAY_BASE"; fi; if [ ! -f "$file" ]; then mkdir -p "$(dirname "$file")"; [ -f "$TDO_TEMPLATE" ] && cp "$TDO_TEMPLATE" "$file"; if [ "$TDO_ADD_ENTRY_TS" = "true" ]; then printf "\n%s\n\n" "$(date +"$TDO_ENTRY_TS_FMT")" >>"$file"; fi; fi; $TDO_EDITOR "+$" "$file"'\'' _ {q}'
+                local -a extra_binds=(
+                    --bind "enter:execute($EDITOR +$ {})"
+                    --bind "ctrl-n:execute($create_entry_cmd)+reload($reload_cmd)$refresh_suffix"
+                )
+                if fzf_at_least "0.77.0"; then
+                    extra_binds+=(
+                        --bind 'zero:bg-transform-footer:bash -c '\''q="$1"; [ -z "$q" ] && q="$TDO_DEFAULT_NAME"; q="${q%.md}"; printf "󰈢 No match · ^n 󰐕 new entry %s\n" "${q:-today}"'\'' _ {q}'
+                        --bind 'result:bg-transform:bash -c '\''[ "${FZF_MATCH_COUNT:-0}" -gt 0 ] && printf "change-footer:%s\n" "$TDO_FOOTER" || true'\'''
+                    )
+                fi
+                (
+                    export TDO_ENTRIES_DIR="$entries_dir"
+                    export TDO_DEFAULT_NAME="$title"
+                    export TDO_TODAY_BASE="$today_base"
+                    export TDO_TEMPLATE="$template"
+                    export TDO_EDITOR="$EDITOR"
+                    export TDO_ADD_ENTRY_TS="$add_entry_timestamp"
+                    export TDO_ENTRY_TS_FMT="$entry_timestamp_format"
+                    export TDO_FOOTER="$footer"
+                    find "$entries_dir" -type f -not -path '*/\.*' -iname "*$title*" | sort -r |
+                        run_fzf \
+                            --scheme history \
+                            --ghost "Filter entries or type title + Ctrl-n..." \
+                            --header "󰃭 ^n 󰐕 Create today's entry '$title'" \
+                            --footer "$footer" \
+                            --preview "$preview_cmd" \
+                            --preview-label " 󰃭 Entry " \
+                            --preview2 "$preview2_cmd" \
+                            --preview2-label " 󰉿 Outline " \
+                            --reload "$reload_cmd" \
+                            "${extra_binds[@]}"
+                )
             fi
             commit_changes "$entries_dir"
         else
@@ -727,12 +1145,56 @@ find_or_create_note() {
             if [ "$(echo "$notes" | wc -l)" -eq 1 ]; then
                 $EDITOR "$notes"
             else
-                find "${search_dirs[@]}" -type f -not -path '*/\.*' -not -path '*/templates/*' -not -path '*/entries/*' -not -path '*/journal/*' -iname "*$1*" | sort |
-                    fzf --delimiter / --with-nth -1 \
-                        --bind "enter:execute($EDITOR {})" \
-                        --bind "ctrl-n:execute(cp $template $note_file && $EDITOR $note_file)" \
-                        --header "Ctrl-n: Create '$1.md'" \
-                        --preview "bat --style=numbers --color=always --line-range=:500 {} || cat {}"
+                local quoted_dirs=""
+                local d
+                for d in "${search_dirs[@]}"; do
+                    quoted_dirs="$quoted_dirs $(fzf_quote "$d")"
+                done
+                local quoted_pattern reload_cmd refresh_suffix
+                quoted_pattern=$(fzf_quote "*$1*")
+                reload_cmd="find $quoted_dirs -type f -not -path '*/\.*' -not -path '*/templates/*' -not -path '*/entries/*' -not -path '*/journal/*' -iname $quoted_pattern | sort"
+                refresh_suffix="+refresh-preview"
+                if fzf_at_least "0.77.0"; then
+                    refresh_suffix="+refresh-preview+refresh-preview2"
+                fi
+                local note_template preview_cmd preview2_cmd footer create_note_cmd
+                note_template=$(get_template "note" "$root")
+                preview_cmd=$(tdo_bat_or_cat_cmd ":500")
+                preview2_cmd=$(tdo_outline_preview_cmd)
+                footer=$(build_fzf_footer "󰌑  open · ^n 󰐕 new" "true" "true" "false")
+                create_note_cmd='bash -c '\''name="$1"; [ -z "$name" ] && name="$TDO_DEFAULT_NAME"; name="${name%.md}"; case "$name" in /*|..|../*|*/..|*/../*) printf "Invalid note name: %s\n" "$name" >&2; [ -t 0 ] && read -r -p "Press Enter..." || true; exit 1 ;; esac; file="$TDO_NOTES_DIR/notes/$name.md"; if [ ! -f "$file" ]; then mkdir -p "$(dirname "$file")"; [ -f "$TDO_TEMPLATE" ] && cp "$TDO_TEMPLATE" "$file"; [ "$TDO_FILENAME_AS_TITLE" = "true" ] && printf "# %s\n" "$name" >>"$file"; if [ "$TDO_ADD_NOTE_TS" = "true" ]; then printf "\n%s\n\n" "$(date +"$TDO_NOTE_TS_FMT")" >>"$file"; fi; fi; $TDO_EDITOR "$file"'\'' _ {q}'
+                local -a extra_binds=(
+                    --bind "enter:execute($EDITOR {})"
+                    --bind "ctrl-n:execute($create_note_cmd)+reload($reload_cmd)$refresh_suffix"
+                )
+                if fzf_at_least "0.77.0"; then
+                    extra_binds+=(
+                        --bind 'zero:bg-transform-footer:bash -c '\''q="$1"; [ -z "$q" ] && q="$TDO_DEFAULT_NAME"; q="${q%.md}"; printf "󰈢 No match · ^n 󰐕 new %s.md\n" "$q"'\'' _ {q}'
+                        --bind 'result:bg-transform:bash -c '\''[ "${FZF_MATCH_COUNT:-0}" -gt 0 ] && printf "change-footer:%s\n" "$TDO_FOOTER" || true'\'''
+                    )
+                fi
+                (
+                    export TDO_NOTES_DIR="$root"
+                    export TDO_DEFAULT_NAME="$1"
+                    export TDO_TEMPLATE="$note_template"
+                    export TDO_EDITOR="$EDITOR"
+                    export TDO_FILENAME_AS_TITLE="$filename_as_title"
+                    export TDO_ADD_NOTE_TS="$add_new_note_timestamp"
+                    export TDO_NOTE_TS_FMT="$note_timestamp_format"
+                    export TDO_FOOTER="$footer"
+                    find "${search_dirs[@]}" -type f -not -path '*/\.*' -not -path '*/templates/*' -not -path '*/entries/*' -not -path '*/journal/*' -iname "*$1*" | sort |
+                        run_fzf \
+                            --scheme path \
+                            --ghost "Filter notes or type name + Ctrl-n..." \
+                            --header "󰈙 ^n 󰐕 Create '$1.md'" \
+                            --footer "$footer" \
+                            --preview "$preview_cmd" \
+                            --preview-label " 󰈙 Note " \
+                            --preview2 "$preview2_cmd" \
+                            --preview2-label " 󰉿 Outline " \
+                            --reload "$reload_cmd" \
+                            "${extra_binds[@]}"
+                )
             fi
             commit_changes "$root"
         else

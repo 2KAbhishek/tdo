@@ -155,6 +155,21 @@ If you use Neovim, I highly recommend using [tdo.nvim](https://github.com/2kabhi
 
 > Run `tdo h` to get more help info on the command line
 
+### ⌨️ Interactive Picker Keys
+
+When running interactively with `fzf`, all pickers (`tdo f`, `tdo t`, `tdo el`, `tdo ef`, and create/disambiguate prompts) support:
+
+- `Enter`: Open the selected note(s) in `$EDITOR` (`tdo t` automatically reloads after editing so completed notes disappear right away)
+- `Tab` / `Shift+Tab`: Multi-select files in `tdo t` and `tdo f` to open multiple notes at once
+- `Ctrl+v`: Toggle the secondary preview pane (`fzf 0.77+` — note preview on `tdo t`, match context on `tdo f` / `tdo ef`, headings & open-todos outline on `tdo el` and create prompts)
+- `Ctrl+/`: Cycle display between filename, `parent/filename`, and full path when filenames collide (`fzf 0.77+`)
+- `Ctrl+r`: Reload the current list and refresh previews
+- `Ctrl+n`: Create a new note or today's journal entry from your typed query (falls back to the CLI argument if the query is empty) in `find_or_create` prompts; the footer updates dynamically when there are no matches (`fzf 0.77+`)
+
+> **Version compatibility & history**: `tdo` uses a two-tier `fzf` check (`0.77.0+` vs `<0.77.0`). `fzf 0.77+` enables all modern features (dual previews, `--scheme`, `--preview-label`, `--highlight-line`, `selected-hl:reverse`, `--ghost`, inline `--footer`, dynamic `zero`/`result` footer updates, and path cycling); older versions fall back cleanly to the classic layout (`--preview`, `--header`, `hl:reverse,hl+:bold:reverse`, `--multi`, `Ctrl+r` reload, and `Ctrl+n` creation). Search history (`${XDG_STATE_HOME:-$HOME/.local/state}/tdo/`) is enabled on `tdo f`, `tdo t`, `tdo el`, and `tdo ef`, and intentionally disabled on `find_or_create` pickers so `fzf` does not remap `Ctrl+n`.
+>
+> Colors default to terminal-safe reverse highlighting (`hl:reverse,hl+:bold:reverse,selected-hl:reverse`) unless your `FZF_DEFAULT_OPTS` or `FZF_DEFAULT_OPTS_FILE` already defines `--color`.
+
 ### 📅 Natural Date Parsing
 
 tdo supports intuitive natural language date expressions for both todos and journal entries.
